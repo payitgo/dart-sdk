@@ -44,6 +44,18 @@ const delivery = {
   'created_at': '2026-10-10T12:00:00Z',
 };
 
+/// The relay of a live key, with a replacement key waiting for its day.
+const relay = {
+  'enabled': true,
+  'livemode': true,
+  'url': 'https://api.payitgo.co/relay/v1',
+  'key': {
+    'last4': '5678',
+    'set_at': '2026-12-01T09:30:00Z',
+    'next': {'last4': '9abc', 'usable_at': '2026-12-15T10:00:00Z'},
+  },
+};
+
 /// A payment whose coin the customer chose on the merchant's own page.
 const chosen = {
   'id': 'pay_1',
@@ -628,6 +640,105 @@ void main() {
           webhookUrl: 'https://shop.example/own');
       expect(jsonDecode(requests[1].body)['webhook_url'],
           'https://shop.example/own');
+    });
+  });
+
+  group('relay', () {
+    late List<http.Request> requests;
+    setUp(() => requests = []);
+
+    test('get reads the relay, with the key waiting to take over', () async {
+      final payitgo = fakeGateway(requests, 200, {'relay': relay});
+      final r = await payitgo.relay.get();
+      expect(requests.single.method, 'GET');
+      expect(requests.single.url.toString(), 'https://gateway.test/v1/relay');
+      expect(requests.single.headers['Authorization'], 'Bearer $key');
+      expect(requests.single.body, isEmpty);
+      expect(r.enabled, isTrue);
+      expect(r.livemode, isTrue);
+      expect(r.url, 'https://api.payitgo.co/relay/v1');
+      expect(r.key!.last4, '5678');
+      expect(r.key!.setAt, DateTime.utc(2026, 12, 1, 9, 30));
+      expect(r.key!.next!.last4, '9abc');
+      expect(r.key!.next!.usableAt, DateTime.utc(2026, 12, 15, 10));
+      expect(r.raw['key'], relay['key']);
+    });
+
+    test('get: key is null while the mode has none, next is null without a wait',
+        () async {
+      final none = fakeGateway(requests, 200, {
+        'relay': {...relay, 'livemode': false, 'key': null}
+      });
+      final r = await none.relay.get();
+      expect(r.enabled, isTrue);
+      expect(r.livemode, isFalse);
+      expect(r.key, isNull);
+      final inUse = fakeGateway(requests, 200, {
+        'relay': {
+          ...relay,
+          'key': {'last4': '5678', 'set_at': '2026-12-01T09:30:00Z'}
+        }
+      });
+      final k = (await inUse.relay.get()).key!;
+      expect(k.last4, '5678');
+      expect(k.next, isNull);
+    });
+
+    test('setKey puts the key and returns the relay', () async {
+      final payitgo = fakeGateway(requests, 200, {'relay': relay});
+      final r = await payitgo.relay.setKey('gateway-live-key-9abc');
+      expect(requests.single.method, 'PUT');
+      expect(requests.single.url.toString(),
+          'https://gateway.test/v1/relay/key');
+      expect(requests.single.headers['Authorization'], 'Bearer $key');
+      expect(requests.single.headers['Content-Type'],
+          startsWith('application/json'));
+      expect(jsonDecode(requests.single.body), {'key': 'gateway-live-key-9abc'});
+      expect(r.key!.last4, '5678');
+      expect(r.key!.next!.last4, '9abc');
+      expect(r.key!.next!.usableAt, DateTime.utc(2026, 12, 15, 10));
+    });
+
+    test('setKey requires a key and sends nothing without one', () async {
+      final payitgo = fakeGateway(requests, 200, {'relay': relay});
+      for (final empty in ['', '  ']) {
+        expect(
+            () => payitgo.relay.setKey(empty),
+            throwsA(isA<ArgumentError>().having((e) => e.message, 'message',
+                'payitgo: the gateway key is required')));
+      }
+      expect(requests, isEmpty);
+    });
+
+    test('errors carry the message and status, never the key', () async {
+      const forbidden = "a storefront's key cannot use the relay: use an account key";
+      final store = fakeGateway(requests, 403, {'error': forbidden});
+      await expectLater(
+          store.relay.get(),
+          throwsA(isA<PayitgoException>()
+              .having((e) => e.status, 'status', 403)
+              .having((e) => e.message, 'message', forbidden)));
+      await expectLater(
+          store.relay.setKey('gateway-live-key-9abc'),
+          throwsA(isA<PayitgoException>()
+              .having((e) => e.status, 'status', 403)
+              .having((e) => e.message, 'message', forbidden)));
+      final refused = fakeGateway(
+          requests, 400, {'error': 'your gateway did not accept the key'});
+      await expectLater(
+          refused.relay.setKey('gateway-live-key-9abc'),
+          throwsA(isA<PayitgoException>()
+              .having((e) => e.status, 'status', 400)
+              .having((e) => e.toString(), 'toString',
+                  isNot(contains('gateway-live-key')))));
+      final silent = fakeGateway(requests, 502, {
+        'error':
+            'your gateway did not answer: nothing was kept, try again in a moment'
+      });
+      await expectLater(
+          silent.relay.setKey('gateway-live-key-9abc'),
+          throwsA(isA<PayitgoException>()
+              .having((e) => e.status, 'status', 502)));
     });
   });
 

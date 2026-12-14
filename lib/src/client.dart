@@ -7,7 +7,7 @@ import 'webhook.dart';
 
 part 'payouts.dart';
 
-const _version = '0.9.0';
+const _version = '0.10.0';
 
 /// Where the gateway lives when no `baseUrl` is passed.
 const _defaultBaseUrl = 'https://api.payitgo.co';
@@ -368,6 +368,61 @@ class WebhookDelivery {
       ];
 }
 
+/// Your current gateway's key, as the relay keeps it: only its last 4
+/// characters are ever returned; [raw] holds every field.
+class RelayKey {
+  RelayKey(this.raw);
+
+  final Map<String, dynamic> raw;
+
+  /// The last 4 characters of the key.
+  String get last4 => raw['last4'] as String;
+
+  /// When the key was set.
+  DateTime get setAt => DateTime.parse(raw['set_at'] as String);
+
+  /// A live key waiting to replace this one, null when none is.
+  RelayNextKey? get next => raw['next'] == null
+      ? null
+      : RelayNextKey(raw['next'] as Map<String, dynamic>);
+}
+
+/// A live key waiting to take over from the one in use; [raw] holds every
+/// field.
+class RelayNextKey {
+  RelayNextKey(this.raw);
+
+  final Map<String, dynamic> raw;
+
+  /// The last 4 characters of the waiting key.
+  String get last4 => raw['last4'] as String;
+
+  /// When it takes over: a day after it was set.
+  DateTime get usableAt => DateTime.parse(raw['usable_at'] as String);
+}
+
+/// The relay of the key's mode, which keeps your current gateway working:
+/// your integration calls the gateway's routes at [url], with a payitgo key
+/// in place of the gateway's; [raw] holds every field.
+class RelaySettings {
+  RelaySettings(this.raw);
+
+  final Map<String, dynamic> raw;
+
+  /// Payitgo turned the relay on for your account.
+  bool get enabled => raw['enabled'] as bool? ?? false;
+
+  /// The key's mode: a test key reads the test relay, a live key the live one.
+  bool get livemode => raw['livemode'] as bool? ?? false;
+
+  /// The relay address your integration calls.
+  String get url => raw['url'] as String;
+
+  /// Your gateway's key in use for the mode; null while the mode has none.
+  RelayKey? get key =>
+      raw['key'] == null ? null : RelayKey(raw['key'] as Map<String, dynamic>);
+}
+
 class _Transport {
   /// Uses [httpClient], or an http.Client of its own when it is null: only
   /// that one is closed by [close].
@@ -489,6 +544,7 @@ class Payitgo {
     payoutBatches = PayoutBatches._(_transport);
     payoutWallets = PayoutWallets._(_transport);
     events = Events._(_transport);
+    relay = Relay._(_transport);
     checkout = PayitgoCheckout._(_Transport._keyless(_transport));
   }
 
@@ -516,6 +572,9 @@ class Payitgo {
   /// The key's mode's events, as their webhooks carried them: to replay
   /// the ones your system missed.
   late final Events events;
+
+  /// Keeping your current gateway: read the relay, set your gateway's key.
+  late final Relay relay;
   late final PayitgoCheckout checkout;
 
   /// Closes the http.Client this client made for itself (and shares with
@@ -751,6 +810,47 @@ class Webhooks {
     }
     return Webhook.constructEvent(payload, signatureHeader, key,
         tolerance: tolerance);
+  }
+}
+
+/// Keeping your current gateway: your integration goes on calling its routes
+/// at payitgo's relay address, with a payitgo key in place of the gateway's,
+/// and payitgo creates each payment at your gateway with your gateway's own
+/// key, which is set here. The key's mode decides which one is read and set:
+/// a test key the test key, a live key the live one. Payitgo turns the relay
+/// on for an account (ask support): until then [RelaySettings.enabled] is
+/// false and [setKey] throws a [PayitgoException] of status 400.
+class Relay {
+  Relay._(this._t);
+
+  final _Transport _t;
+
+  /// The relay of the key's mode. [RelaySettings.key] says which gateway key
+  /// is in use: its last 4 characters and when it was set, plus
+  /// [RelayKey.next] while a live replacement waits for its day; it is null
+  /// while the mode has none. The gateway key itself is never returned. Any
+  /// key of the account may read it, read-only keys included; a storefront's
+  /// key gets a 403.
+  Future<RelaySettings> get() async =>
+      RelaySettings((await _t.request('GET', '/v1/relay'))['relay']
+          as Map<String, dynamic>);
+
+  /// Sets your gateway's API key for the key's mode and returns the relay.
+  /// Payitgo checks the key with your gateway first: a key the gateway does
+  /// not accept is refused (400) and nothing changes; a gateway that does not
+  /// answer is a 502, so try again. A new live key takes over a day later (the
+  /// one in use stays until then, and [RelayKey.next] shows the one waiting);
+  /// the first live key and every test key are used at once. Setting the key
+  /// already in use changes nothing, so it is safe to retry. Needs a
+  /// full-access key of the account: a read-only or storefront key gets a 403.
+  /// An empty [key] throws an ArgumentError and sends nothing.
+  Future<RelaySettings> setKey(String key) async {
+    if (key.trim().isEmpty) {
+      throw ArgumentError('payitgo: the gateway key is required');
+    }
+    return RelaySettings(
+        (await _t.request('PUT', '/v1/relay/key', body: {'key': key}))['relay']
+            as Map<String, dynamic>);
   }
 }
 

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.10.0
+
+- SDKs read and set the relay's gateway key
+- Tests get a database of their own, dropped when they end; gofmt
+
 ## 0.9.0
 
 - Servers follow their payments live: the /v1 socket namespace
