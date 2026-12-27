@@ -7,7 +7,7 @@ import 'webhook.dart';
 
 part 'payouts.dart';
 
-const _version = '0.10.0';
+const _version = '0.10.1';
 
 /// Where the gateway lives when no `baseUrl` is passed.
 const _defaultBaseUrl = 'https://api.payitgo.co';
@@ -840,7 +840,7 @@ class Relay {
   /// not accept is refused (400) and nothing changes; a gateway that does not
   /// answer is a 502, so try again. A new live key takes over a day later (the
   /// one in use stays until then, and [RelayKey.next] shows the one waiting);
-  /// the first live key and every test key are used at once. Setting the key
+  /// the account's very first live key and every test key are used at once. Setting the key
   /// already in use changes nothing, so it is safe to retry. Needs a
   /// full-access key of the account: a read-only or storefront key gets a 403.
   /// An empty [key] throws an ArgumentError and sends nothing.

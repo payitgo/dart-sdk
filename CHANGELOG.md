@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.10.1
+
+- React widget: the Payitgo logo at the foot, navy dark theme
+- Accounts are live once the owner confirms their email
+- Relay: a live key set after the live key was removed waits its day too
+
 ## 0.10.0
 
 - SDKs read and set the relay's gateway key

@@ -222,7 +222,7 @@ print(updated.key!.next?.usableAt); // when a new live key takes over, null when
 
 Your gateway's key is never returned, only its last 4 characters. A new live key takes over a
 day later: until then `key.next` holds its `last4` and `usableAt`, and the key in use stays. The
-first live key and every test key are used at once. A key your gateway does not accept is a
+account's very first live key and every test key are used at once. A key your gateway does not accept is a
 `400` and nothing changes; a gateway that does not answer is a `502`; a storefront's key is a
 `403` on both calls, and so is a read-only key on `setKey`.
 
