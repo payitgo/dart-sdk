@@ -198,34 +198,6 @@ Future<Response> ipn(Request request) async {
 **Testing it.** `await payitgo.webhooks.test()` queues a signed `ping` event to the
 webhook's URL and returns its delivery (`400` when no URL is set).
 
-## On your server: Relay
-
-If your server already takes payments through another gateway, it can keep doing so: it calls
-that gateway's routes at payitgo's relay address with a payitgo key, and payitgo creates each
-payment at your gateway with your gateway's own key
-([Keep your current gateway](https://api.payitgo.co/docs/relay)). The relay is turned on for
-an account by payitgo (ask support): until then `enabled` is `false` and setting a key is a
-`400`. Each mode has its own gateway key: a test key reads and sets the test one, a live key the
-live one.
-
-```dart
-// Read the relay: whether it is on, its address, and the gateway key in use.
-final relay = await payitgo.relay.get();
-print(relay.url);               // https://api.payitgo.co/relay/v1
-print(relay.key?.last4);        // 5678; relay.key is null while the mode has no key
-
-// Set your gateway's key (payitgo checks it with your gateway first; safe to retry):
-final updated = await payitgo.relay.setKey(Platform.environment['GATEWAY_API_KEY']!);
-print(updated.key!.last4);
-print(updated.key!.next?.usableAt); // when a new live key takes over, null when none waits
-```
-
-Your gateway's key is never returned, only its last 4 characters. A new live key takes over a
-day later: until then `key.next` holds its `last4` and `usableAt`, and the key in use stays. The
-account's very first live key and every test key are used at once. A key your gateway does not accept is a
-`400` and nothing changes; a gateway that does not answer is a `502`; a storefront's key is a
-`403` on both calls, and so is a read-only key on `setKey`.
-
 ## On your server: payouts
 
 Pay your own clients (withdrawals from your platform, payroll, prizes) from your **payout
@@ -329,8 +301,8 @@ In test mode nothing is emailed: open `claim.url` yourself; the emailed code is 
 **Converted payments.** To pay recipients in a coin your wallet does not hold, create the
 batch (or the quote) with `convert: 'convert'` and the coin to pay from: every payment in
 another coin is paid from `convertFrom`, converted on its way
-([Conversion](https://api.payitgo.co/docs/payouts#conversion)). Both default to your payout
-settings.
+([Conversion](https://api.payitgo.co/docs/payouts#conversion)). By default each payment is
+paid from the wallet's own coin.
 
 ```dart
 final batch = await payitgo.payoutBatches.create(
@@ -457,14 +429,12 @@ await payitgo.webhooks.get();                              // WebhookSettings(li
 await payitgo.webhooks.set(url);                           // WebhookSettings
 await payitgo.webhooks.remove();                           // WebhookSettings, url null (the secret stays)
 await payitgo.webhooks.test();                             // WebhookDelivery of a "ping" event
-await payitgo.relay.get();                                  // RelaySettings(enabled, livemode, url, key: RelayKey(last4, setAt, next: RelayNextKey(last4, usableAt)) or null)
-await payitgo.relay.setKey(gatewayKey);                    // RelaySettings, with the new key's last 4
 await payitgo.events.list(types: ['payout_item.*'], after: …, createdAfter: …, limit: …); // EventPage(events, hasMore)
 payitgo.webhooks.constructEvent(rawBody, signatureHeader, secret: …, tolerance: Duration(minutes: 5));
 Webhook.constructEvent(rawBody, signatureHeader, secret, tolerance: Duration(minutes: 5)); // no client needed
 ```
 
-`Payment`, `Deposit`, `WebhookSettings`, `WebhookDelivery`, `RelaySettings` and the payout models
+`Payment`, `Deposit`, `WebhookSettings`, `WebhookDelivery` and the payout models
 (`PayoutItem`, `PayoutBatch`, `PayoutWallet`, `PayoutWithdrawal`, …) have typed getters
 (`status`, `checkoutUrl`, `webhookUrl`, `isConfirmed`, a deposit's `from` and `failReason`, a
 payout's `fee` and `txId`, …) and `raw` for every field. Amounts are decimal strings. `Webhooks.events` lists the event types. `payitgo.close()` (and

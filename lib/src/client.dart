@@ -7,7 +7,7 @@ import 'webhook.dart';
 
 part 'payouts.dart';
 
-const _version = '0.10.1';
+const _version = '0.10.2';
 
 /// Where the gateway lives when no `baseUrl` is passed.
 const _defaultBaseUrl = 'https://api.payitgo.co';
